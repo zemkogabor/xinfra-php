@@ -155,6 +155,8 @@ $client->addProcessor(new TenantProcessor());
 `GlobalRequestProcessor` adds the URL, method, client IP and user agent of the current HTTP
 request from `$_SERVER`. It reads `X-Forwarded-For` and `X-Forwarded-Proto` by default. If your
 app is not behind a proxy, turn this off with `new GlobalRequestProcessor(trustForwardedHeaders: false)`.
+It also adds the `X-Request-Id` header (e.g. nginx `$request_id`) as the `request_id` tag, so the
+events can be linked to the access log line of the same request.
 
 ## Event fields
 

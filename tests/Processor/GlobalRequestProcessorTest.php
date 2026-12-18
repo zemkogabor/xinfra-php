@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace XInfra\Tests\Processor;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use XInfra\Event;
 use XInfra\Level;
@@ -54,6 +55,50 @@ final class GlobalRequestProcessorTest extends TestCase
         $event->ip = '192.0.2.1';
 
         self::assertSame('192.0.2.1', $processor->process($event)->ip);
+    }
+
+    public function testRequestIdTag(): void
+    {
+        $processor = new GlobalRequestProcessor([
+            'REQUEST_URI' => '/',
+            'HTTP_X_REQUEST_ID' => '0f6c2a7e9b1d4c3a8e5f7b2d1c9a4e6f',
+        ]);
+
+        $event = $processor->process(new Event(Level::Error, 'Failed'));
+
+        self::assertSame(['request_id' => '0f6c2a7e9b1d4c3a8e5f7b2d1c9a4e6f'], $event->tags);
+    }
+
+    public function testExistingRequestIdTagIsKept(): void
+    {
+        $processor = new GlobalRequestProcessor([
+            'REQUEST_URI' => '/',
+            'HTTP_X_REQUEST_ID' => '0f6c2a7e9b1d4c3a8e5f7b2d1c9a4e6f',
+        ]);
+        $event = new Event(Level::Error, 'Failed');
+        $event->tags = ['tenant' => '7', 'request_id' => 'own-request-id'];
+
+        self::assertSame(['tenant' => '7', 'request_id' => 'own-request-id'], $processor->process($event)->tags);
+    }
+
+    #[DataProvider('invalidRequestIds')]
+    public function testInvalidRequestIdIsSkipped(string $requestId): void
+    {
+        $processor = new GlobalRequestProcessor(['REQUEST_URI' => '/', 'HTTP_X_REQUEST_ID' => $requestId]);
+
+        self::assertSame([], $processor->process(new Event(Level::Error, 'Failed'))->tags);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function invalidRequestIds(): iterable
+    {
+        yield 'empty' => [''];
+        yield 'too short' => ['abc123'];
+        yield 'too long' => [str_repeat('a', 129)];
+        yield 'free text' => ['hello world, drop table'];
+        yield 'header injection' => ["0f6c2a7e9b1d4c3a\r\nX-Evil: 1"];
     }
 
     public function testNothingWithoutARequest(): void

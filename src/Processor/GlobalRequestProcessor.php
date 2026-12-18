@@ -8,11 +8,15 @@ use XInfra\Event;
 use XInfra\EventProcessor;
 
 /**
- * Adds the current HTTP request (URL, method, client IP, user agent) from $_SERVER.
- * Does nothing on the command line. Fields that are already set are kept.
+ * Adds the current HTTP request (URL, method, client IP, user agent) from $_SERVER,
+ * and the X-Request-Id header as the "request_id" tag.
+ * Does nothing on the command line. Fields and tags that are already set are kept.
  */
 final class GlobalRequestProcessor implements EventProcessor
 {
+    /** Request ids are kept only if they look like an id, not like free text. */
+    private const string REQUEST_ID_PATTERN = '/^[A-Za-z0-9._-]{8,128}$/';
+
     /**
      * @param array<array-key, mixed>|null $server Defaults to $_SERVER at the time of the event
      * @param bool $trustForwardedHeaders Read X-Forwarded-For and X-Forwarded-Proto (set it when the app runs behind a proxy you control)
@@ -28,6 +32,12 @@ final class GlobalRequestProcessor implements EventProcessor
 
         if ($this->server === null && PHP_SAPI === 'cli') {
             return $event;
+        }
+
+        $requestId = self::getRequestId($server);
+
+        if ($requestId !== null) {
+            $event->tags['request_id'] ??= $requestId;
         }
 
         $uri = self::getString($server, 'REQUEST_URI');
@@ -93,6 +103,19 @@ final class GlobalRequestProcessor implements EventProcessor
         }
 
         return self::getString($server, 'REMOTE_ADDR');
+    }
+
+    /**
+     * The X-Request-Id header, set e.g. by nginx ($request_id). The same id is in the access log,
+     * so xInfra can link the access log line to the events of the request.
+     *
+     * @param array<array-key, mixed> $server
+     */
+    private static function getRequestId(array $server): ?string
+    {
+        $requestId = self::getString($server, 'HTTP_X_REQUEST_ID');
+
+        return $requestId !== null && preg_match(self::REQUEST_ID_PATTERN, $requestId) === 1 ? $requestId : null;
     }
 
     /**
